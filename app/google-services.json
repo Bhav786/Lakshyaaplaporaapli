@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "941369323280",
+    "project_id": "lakshyamdm",
+    "storage_bucket": "lakshyamdm.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:941369323280:android:2cd8089a4edb04a168ff95",
+        "android_client_info": {
+          "package_name": "com.example.childmdm"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDqcj40FUqmrV76vS8iHfTCszP5FtbL13Q"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
