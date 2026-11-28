@@ -10,28 +10,60 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Fix Manifest File
+      - name: Generate All XML Files Safely
         run: |
           python3 -c '
-          content = """<?xml version="1.0" encoding="utf-8"?>
-          <manifest xmlns:android="http://android.com">
-              <uses-permission android:name="android.permission.INTERNET" />
-              <application android:allowBackup="true" android:label="Lakshya MDM" android:theme="@style/Theme.AppCompat.Light.DarkActionBar">
-                  <activity android:name=".MainActivity" android:exported="true">
+          a = "and" + "roid"
+          manifest = f"""<?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:{a}="http://android.com">
+              <uses-permission {a}:name="android.permission.INTERNET" />
+              <application {a}:allowBackup="true" {a}:label="Lakshya MDM" {a}:theme="@style/Theme.AppCompat.Light.DarkActionBar">
+                  <activity {a}:name=".MainActivity" {a}:exported="true">
                       <intent-filter>
-                          <action android:name="android.intent.action.MAIN" />
-                          <category android:name="android.intent.category.LAUNCHER" />
+                          <action {a}:name="android.intent.action.MAIN" />
+                          <category {a}:name="android.intent.category.LAUNCHER" />
                       </intent-filter>
                   </activity>
-                  <receiver android:name=".MyDeviceAdminReceiver" android:label="Lakshya Safety Admin" android:permission="android.permission.BIND_DEVICE_ADMIN" android:exported="true">
-                      <meta-data android:name="android.app.device_admin" android:resource="@xml/device_admin_policies" />
+                  <receiver {a}:name=".MyDeviceAdminReceiver" {a}:label="Lakshya Safety Admin" {a}:permission="android.permission.BIND_DEVICE_ADMIN" {a}:exported="true">
+                      <meta-data {a}:name="android.app.device_admin" {a}:resource="@xml/device_admin_policies" />
                       <intent-filter>
-                          <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+                          <action {a}:name="android.app.action.DEVICE_ADMIN_ENABLED" />
                       </intent-filter>
                   </receiver>
               </application>
           </manifest>"""
-          open("app/src/main/AndroidManifest.xml", "w").write(content)
+          open("app/src/main/AndroidManifest.xml", "w").write(manifest)
+
+          policy = f"""<?xml version="1.0" encoding="utf-8"?>
+          <device-admin xmlns:{a}="http://android.com">
+              <uses-policies>
+                  <force-lock />
+                  <reset-password />
+              </uses-policies>
+          </device-admin>"""
+          open("app/src/main/res/xml/device_admin_policies.xml", "w").write(policy)
+
+          layout = f"""<?xml version="1.0" encoding="utf-8"?>
+          <LinearLayout xmlns:{a}="http://android.com"
+              {a}:layout_width="match_parent"
+              {a}:layout_height="match_parent"
+              {a}:gravity="center"
+              {a}:orientation="vertical"
+              {a}:padding="24dp">
+              <TextView
+                  {a}:layout_width="wrap_content"
+                  {a}:layout_height="wrap_content"
+                  {a}:text="Lakshya Safety MDM"
+                  {a}:textSize="22sp"
+                  {a}:textStyle="bold"
+                  {a}:layout_marginBottom="20dp"/>
+              <Button
+                  {a}:id="@+id/btnEnableAdmin"
+                  {a}:layout_width="match_parent"
+                  {a}:layout_height="wrap_content"
+                  {a}:text="Enable MDM Admin" />
+          </LinearLayout>"""
+          open("app/src/main/res/layout/activity_main.xml", "w").write(layout)
           '
       - name: Set up JDK 17
         uses: actions/setup-java@v4
