@@ -141,6 +141,7 @@ class MdmService : Service() {
         val level = batteryStatus?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
         val status = batteryStatus?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
         val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
+        updates["device_name"] = "${android.os.Build.MANUFACTURER.uppercase()} ${android.os.Build.MODEL}"
         updates["battery"] = level
         updates["charging"] = isCharging
 
