@@ -27,33 +27,28 @@ class MainActivity : AppCompatActivity() {
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
 
         val btnEnable = findViewById<Button>(R.id.btnEnableAdmin)
-        btnEnable.text = "सर्व सुरक्षा परवानग्या सुरू करा (Setup)"
+        btnEnable.text = "सुरक्षा परवानग्या सक्रिय करा (Activate)"
 
         btnEnable.setOnClickListener {
             when {
-                // १. Device Admin परवानगी
                 !dpm.isAdminActive(compName) -> {
                     val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
                     intent.putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, compName)
                     intent.putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION, "सुरक्षिततेसाठी सक्रिय करा.")
                     startActivity(intent)
                 }
-                // २. Battery Optimization बंद करणे (24 तास चालू राहण्यासाठी)
                 !pm.isIgnoringBatteryOptimizations(packageName) -> {
                     Toast.makeText(this, "बॅकग्राउंडमध्ये अ‍ॅप चालू राहण्यासाठी Allow दाबा", Toast.LENGTH_LONG).show()
                     val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
                     intent.data = Uri.parse("package:$packageName")
                     startActivity(intent)
                 }
-                // ३. Usage Access परवानगी
                 else -> {
-                    Toast.makeText(this, "Lakshya MDM ला Usage Access परवानगी द्या", Toast.LENGTH_LONG).show()
-                    startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+                    Toast.makeText(this, "✅ सर्व सुरक्षा परवानग्या पूर्णपणे सक्रिय आहेत!", Toast.LENGTH_LONG).show()
                 }
             }
         }
 
-        // लोकेशन व नोटिफिकेशन परवानग्या मागणे
         val perms = mutableListOf(
             Manifest.permission.ACCESS_FINE_LOCATION,
             Manifest.permission.ACCESS_COARSE_LOCATION
@@ -63,7 +58,6 @@ class MainActivity : AppCompatActivity() {
         }
         ActivityCompat.requestPermissions(this, perms.toTypedArray(), 101)
 
-        // २४ तास चालणारी सर्व्हिस सुरू करणे
         val serviceIntent = Intent(this, MdmService::class.java)
         ContextCompat.startForegroundService(this, serviceIntent)
     }
