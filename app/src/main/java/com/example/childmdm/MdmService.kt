@@ -23,6 +23,7 @@ class MdmService : Service() {
 
     private lateinit var rootRef: DatabaseReference
     private val handler = Handler(Looper.getMainLooper())
+    private var lastSavedLocTime = 0L
 
     override fun onCreate() {
         super.onCreate()
@@ -42,6 +43,7 @@ class MdmService : Service() {
             .setContentTitle("Lakshya Safety Active")
             .setContentText("Device protection is running")
             .setSmallIcon(android.R.drawable.ic_lock_lock)
+            .setOngoing(true)
             .build()
         startForeground(1, notification)
     }
@@ -50,7 +52,7 @@ class MdmService : Service() {
         val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
         val compName = ComponentName(this, MyDeviceAdminReceiver::class.java)
 
-        // १. रिमोट स्क्रीन लॉक कमांड
+        // १. रिमोट स्क्रीन लॉक
         rootRef.child("lock_screen").addValueEventListener(object : ValueEventListener {
             override fun onDataChange(snapshot: DataSnapshot) {
                 if (snapshot.getValue(Boolean::class.java) == true && dpm.isAdminActive(compName)) {
@@ -61,7 +63,7 @@ class MdmService : Service() {
             override fun onCancelled(error: DatabaseError) {}
         })
 
-        // २. रिमोट सायरन / रिंग कमांड (फोन सायलेंटवर असला तरी मोठ्याने वाजेल)
+        // २. रिमोट सायरन / रिंग
         rootRef.child("ring_phone").addValueEventListener(object : ValueEventListener {
             override fun onDataChange(snapshot: DataSnapshot) {
                 if (snapshot.getValue(Boolean::class.java) == true) {
@@ -71,6 +73,41 @@ class MdmService : Service() {
             }
             override fun onCancelled(error: DatabaseError) {}
         })
+
+        // ३. पालकांचा मेसेज नोटिफिकेशन व आवाजासह दाखवणे
+        rootRef.child("parent_message").addValueEventListener(object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                val msg = snapshot.getValue(String::class.java) ?: ""
+                if (msg.isNotEmpty()) {
+                    showParentAlertNotification(msg)
+                    rootRef.child("parent_message").setValue("")
+                }
+            }
+            override fun onCancelled(error: DatabaseError) {}
+        })
+    }
+
+    private fun showParentAlertNotification(message: String) {
+        try {
+            val channelId = "ParentAlertChannel"
+            val nm = getSystemService(NotificationManager::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val channel = NotificationChannel(channelId, "Important Parent Messages", NotificationManager.IMPORTANCE_HIGH)
+                nm.createNotificationChannel(channel)
+            }
+            val notif = NotificationCompat.Builder(this, channelId)
+                .setContentTitle("📩 आई-बाबांचा महत्त्वाचा संदेश:")
+                .setContentText(message)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(message))
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setPriority(NotificationCompat.PRIORITY_MAX)
+                .setAutoCancel(true)
+                .build()
+            nm.notify(202, notif)
+
+            val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+            RingtoneManager.getRingtone(applicationContext, uri)?.play()
+        } catch (e: Exception) {}
     }
 
     private fun playLoudRing() {
@@ -81,7 +118,7 @@ class MdmService : Service() {
             val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
             val ringtone = RingtoneManager.getRingtone(applicationContext, uri)
             ringtone.play()
-            handler.postDelayed({ if (ringtone.isPlaying) ringtone.stop() }, 10000) // 10 सेकंद वाजेल
+            handler.postDelayed({ if (ringtone.isPlaying) ringtone.stop() }, 10000)
         } catch (e: Exception) {}
     }
 
@@ -98,7 +135,6 @@ class MdmService : Service() {
     private fun sendAllDeviceData() {
         val updates = mutableMapOf<String, Any>()
 
-        // १. बॅटरी आणि चार्जिंग स्टेटस
         val batteryStatus = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         val level = batteryStatus?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
         val status = batteryStatus?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
@@ -106,11 +142,10 @@ class MdmService : Service() {
         updates["battery"] = level
         updates["charging"] = isCharging
 
-        // २. शेवटचे ऑनलाईन (Last Seen)
         val sdf = SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault())
-        updates["last_seen"] = sdf.format(Date())
+        val currentTimeStr = sdf.format(Date())
+        updates["last_seen"] = currentTimeStr
 
-        // ३. इंटरनेट आणि साउंड मोड
         val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         val caps = cm.getNetworkCapabilities(cm.activeNetwork)
         updates["network"] = when {
@@ -126,21 +161,26 @@ class MdmService : Service() {
             else -> "Normal (Ring)"
         }
 
-        // ४. आज सर्वाधिक वापरलेले टॉप ५ अ‍ॅप्स (App Usage)
         updates["app_usage"] = getTopUsedApps()
-
-        // ५. इन्स्टॉल केलेले युजर अ‍ॅप्स
         updates["installed_apps"] = getInstalledUserApps()
 
         rootRef.updateChildren(updates)
 
-        // ६. लाईव्ह GPS लोकेशन
         if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
             LocationServices.getFusedLocationProviderClient(this)
                 .getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null)
                 .addOnSuccessListener { loc ->
                     if (loc != null) {
-                        rootRef.child("location").setValue(mapOf("lat" to loc.latitude, "lng" to loc.longitude))
+                        val locMap = mapOf("lat" to loc.latitude, "lng" to loc.longitude)
+                        rootRef.child("location").setValue(locMap)
+
+                        // दर १५ मिनिटांनी लोकेशन हिस्ट्री सेव्ह करणे
+                        val now = System.currentTimeMillis()
+                        if (now - lastSavedLocTime > 15 * 60 * 1000) {
+                            lastSavedLocTime = now
+                            val histKey = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+                            rootRef.child("location_history").child(histKey).setValue(locMap)
+                        }
                     }
                 }
         }
@@ -184,6 +224,4 @@ class MdmService : Service() {
         return list.sorted()
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
-    override fun onBind(intent: Intent?): IBinder? = null
-}
+    
