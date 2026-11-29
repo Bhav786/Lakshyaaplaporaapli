@@ -223,5 +223,8 @@ class MdmService : Service() {
         } catch (e: Exception) {}
         return list.sorted()
     }
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+    override fun onBind(intent: Intent?): IBinder? = null
+}
 
     
