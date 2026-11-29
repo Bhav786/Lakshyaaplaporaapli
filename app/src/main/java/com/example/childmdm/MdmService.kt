@@ -28,7 +28,9 @@ class MdmService : Service() {
     override fun onCreate() {
         super.onCreate()
         startForegroundNotification()
-        rootRef = FirebaseDatabase.getInstance().getReference("child_device")
+        """kotlin
+   val devId = android.provider.Settings.Secure.getString(contentResolver, android.provider.Settings.Secure.ANDROID_ID) ?: "unknown"
+   rootRef = FirebaseDatabase.getInstance().getReference("devices").child(devId)
         listenParentCommands()
         startMonitoringLoop()
     }
