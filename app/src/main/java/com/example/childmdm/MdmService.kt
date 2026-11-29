@@ -3,7 +3,6 @@ package com.example.childmdm
 import android.Manifest
 import android.app.*
 import android.app.admin.DevicePolicyManager
-import android.app.usage.UsageStatsManager
 import android.content.*
 import android.content.pm.PackageManager
 import android.media.AudioManager
@@ -11,6 +10,7 @@ import android.media.RingtoneManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.*
+import android.provider.Settings
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import com.google.android.gms.location.LocationServices
@@ -28,9 +28,8 @@ class MdmService : Service() {
     override fun onCreate() {
         super.onCreate()
         startForegroundNotification()
-        """kotlin
-   val devId = android.provider.Settings.Secure.getString(contentResolver, android.provider.Settings.Secure.ANDROID_ID) ?: "unknown"
-   rootRef = FirebaseDatabase.getInstance().getReference("devices").child(devId)
+        val devId = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID) ?: "unknown_device"
+        rootRef = FirebaseDatabase.getInstance().getReference("devices").child(devId)
         listenParentCommands()
         startMonitoringLoop()
     }
@@ -54,7 +53,6 @@ class MdmService : Service() {
         val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
         val compName = ComponentName(this, MyDeviceAdminReceiver::class.java)
 
-        // १. रिमोट स्क्रीन लॉक
         rootRef.child("lock_screen").addValueEventListener(object : ValueEventListener {
             override fun onDataChange(snapshot: DataSnapshot) {
                 if (snapshot.getValue(Boolean::class.java) == true && dpm.isAdminActive(compName)) {
@@ -65,7 +63,6 @@ class MdmService : Service() {
             override fun onCancelled(error: DatabaseError) {}
         })
 
-        // २. रिमोट सायरन / रिंग
         rootRef.child("ring_phone").addValueEventListener(object : ValueEventListener {
             override fun onDataChange(snapshot: DataSnapshot) {
                 if (snapshot.getValue(Boolean::class.java) == true) {
@@ -76,7 +73,6 @@ class MdmService : Service() {
             override fun onCancelled(error: DatabaseError) {}
         })
 
-        // ३. पालकांचा मेसेज नोटिफिकेशन व आवाजासह दाखवणे
         rootRef.child("parent_message").addValueEventListener(object : ValueEventListener {
             override fun onDataChange(snapshot: DataSnapshot) {
                 val msg = snapshot.getValue(String::class.java) ?: ""
@@ -98,7 +94,7 @@ class MdmService : Service() {
                 nm.createNotificationChannel(channel)
             }
             val notif = NotificationCompat.Builder(this, channelId)
-                .setContentTitle("📩 आई-बाबांचा महत्त्वाचा संदेश:")
+                .setContentTitle("Parent Alert Message:")
                 .setContentText(message)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(message))
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
@@ -106,7 +102,6 @@ class MdmService : Service() {
                 .setAutoCancel(true)
                 .build()
             nm.notify(202, notif)
-
             val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
             RingtoneManager.getRingtone(applicationContext, uri)?.play()
         } catch (e: Exception) {}
@@ -128,7 +123,7 @@ class MdmService : Service() {
         val runnable = object : Runnable {
             override fun run() {
                 sendAllDeviceData()
-                handler.postDelayed(this, 60000) // दर १ मिनिटाने अपडेट
+                handler.postDelayed(this, 60000)
             }
         }
         handler.post(runnable)
@@ -136,18 +131,16 @@ class MdmService : Service() {
 
     private fun sendAllDeviceData() {
         val updates = mutableMapOf<String, Any>()
+        updates["device_name"] = "${Build.MANUFACTURER.uppercase()} ${Build.MODEL}"
 
         val batteryStatus = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         val level = batteryStatus?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
         val status = batteryStatus?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
-        val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
-        updates["device_name"] = "${android.os.Build.MANUFACTURER.uppercase()} ${android.os.Build.MODEL}"
         updates["battery"] = level
-        updates["charging"] = isCharging
+        updates["charging"] = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
 
         val sdf = SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault())
-        val currentTimeStr = sdf.format(Date())
-        updates["last_seen"] = currentTimeStr
+        updates["last_seen"] = sdf.format(Date())
 
         val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         val caps = cm.getNetworkCapabilities(cm.activeNetwork)
@@ -164,9 +157,7 @@ class MdmService : Service() {
             else -> "Normal (Ring)"
         }
 
-        updates["app_usage"] = getTopUsedApps()
         updates["installed_apps"] = getInstalledUserApps()
-
         rootRef.updateChildren(updates)
 
         if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
@@ -176,8 +167,6 @@ class MdmService : Service() {
                     if (loc != null) {
                         val locMap = mapOf("lat" to loc.latitude, "lng" to loc.longitude)
                         rootRef.child("location").setValue(locMap)
-
-                        // दर १५ मिनिटांनी लोकेशन हिस्ट्री सेव्ह करणे
                         val now = System.currentTimeMillis()
                         if (now - lastSavedLocTime > 15 * 60 * 1000) {
                             lastSavedLocTime = now
@@ -187,30 +176,6 @@ class MdmService : Service() {
                     }
                 }
         }
-    }
-
-    private fun getTopUsedApps(): Map<String, String> {
-        val result = mutableMapOf<String, String>()
-        try {
-            val usm = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
-            val cal = Calendar.getInstance()
-            cal.set(Calendar.HOUR_OF_DAY, 0)
-            cal.set(Calendar.MINUTE, 0)
-            val stats = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, cal.timeInMillis, System.currentTimeMillis())
-            val pm = packageManager
-            stats?.filter { it.totalTimeInForeground > 60000 }
-                ?.sortedByDescending { it.totalTimeInForeground }
-                ?.take(6)
-                ?.forEach { stat ->
-                    try {
-                        val appName = pm.getApplicationLabel(pm.getApplicationInfo(stat.packageName, 0)).toString()
-                            .replace(".", "_")
-                        val mins = stat.totalTimeInForeground / 60000
-                        result[appName] = "$mins मिनिटे"
-                    } catch (e: Exception) {}
-                }
-        } catch (e: Exception) {}
-        return if (result.isEmpty()) mapOf("Info" to "Usage Permission आवश्यक") else result
     }
 
     private fun getInstalledUserApps(): List<String> {
@@ -226,8 +191,7 @@ class MdmService : Service() {
         } catch (e: Exception) {}
         return list.sorted()
     }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
     override fun onBind(intent: Intent?): IBinder? = null
 }
-
-    
